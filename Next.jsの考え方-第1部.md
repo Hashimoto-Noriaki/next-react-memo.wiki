@@ -50,3 +50,108 @@ app/
 
 チームでルールを決めておけばどちらでもOKです。
 
+## 4. 並行データフェッチ ― データ取得を同時に走らせる
+
+データ間に依存関係がない場合、フェッチを並行化することでパフォーマンスが大きく改善します。
+やり方は3つあります。
+
+---
+
+### パターン1: コンポーネントを分割する（一番おすすめ）
+
+兄弟コンポーネントとして並べると、それぞれのデータフェッチが並行で走ります。
+
+```tsx
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  return (
+    <>
+      <ArticleBody articleId={id} />
+      <Comments articleId={id} />
+    </>
+  );
+}
+
+async function ArticleBody({ articleId }: { articleId: string }) {
+  const res = await fetch(`https://example.com/api/articles/${articleId}`);
+  // ...
+}
+
+async function Comments({ articleId }: { articleId: string }) {
+  const res = await fetch(`https://example.com/api/articles/${articleId}/comments`);
+  // ...
+}
+```
+
+`<ArticleBody>`と`<Comments>`は兄弟コンポーネントなので、データフェッチが並行に実行されます。
+
+---
+
+### パターン2: Promise.all() を使う
+
+コンポーネントを分割できない場合は`Promise.all()`で並行実行できます。
+
+```tsx
+async function Page({ id }: { id: string }) {
+  const [article, comments] = await Promise.all([
+    fetch(`https://example.com/api/articles/${id}`).then((res) => res.json()),
+    fetch(`https://example.com/api/articles/${id}/comments`).then((res) => res.json()),
+  ]);
+
+  // ...
+}
+```
+
+---
+
+### パターン3: preloadパターン
+
+親子関係にせざるを得ない構造でウォーターフォールが発生する場合、
+Request Memoizationを活用したpreloadパターンで並行化できます。
+
+```ts
+// fetcher.ts
+import "server-only";
+
+export const preloadCurrentUser = () => {
+  void getCurrentUser(); // awaitしないことがポイント
+};
+
+export async function getCurrentUser() {
+  const res = await fetch("https://example.com/api/user/me");
+  return res.json();
+}
+```
+
+```tsx
+// page.tsx
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+
+  // 子孫コンポーネントで使うデータを先に取得開始しておく
+  preloadCurrentUser();
+
+  return (
+    <>
+      <ArticleDetail articleId={id} />
+      <Comments articleId={id} />
+    </>
+  );
+}
+```
+
+親コンポーネントで`preload`しておくことで、子コンポーネントのレンダリングと並行してデータ取得が走ります。
+
+> ⚠️ preloadしたデータが不要になっても関数呼び出しが残ると、無駄なリクエストが発生します。使わなくなったら削除を忘れずに。
+
+---
+
+### 注意点
+
+コンポーネントを細かく分割していくと、N+1問題が発生することがあります。
+この点は次の章（N+1とDataLoader）で詳しく扱います。
+
+
+
+
