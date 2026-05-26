@@ -152,6 +152,96 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
 コンポーネントを細かく分割していくと、N+1問題が発生することがあります。
 この点は次の章（N+1とDataLoader）で詳しく扱います。
 
+## 5. N+1とDataLoader ― まとめて取得して解決する
 
+コンポーネントを細かく分割してコロケーションを徹底すると、N+1データフェッチが発生しやすくなります。
+
+---
+
+### N+1とは
+
+例えば記事一覧を表示する際、各記事の著者情報を子コンポーネントで個別に取得すると…
+
+```tsx
+export default async function Page() {
+  const { articles } = await getArticles(); // 1回
+
+  return (
+    <ul>
+      {articles.map((article) => (
+        <li key={article.id}>
+          <ArticleItem article={article} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+async function ArticleItem({ article }: { article: Article }) {
+  const user = await getUser(article.userId); // N回発生！
+
+  return (
+    <>
+      <h3>{article.title}</h3>
+      <p>著者: {user?.username}</p>
+    </>
+  );
+}
+```
+
+記事が10件あれば、`getArticles()`1回 + `getUser()`10回 = 合計11回のリクエストが発生します。これがN+1問題です。
+
+```
+GET /api/articles
+GET /api/users/1
+GET /api/users/2
+GET /api/users/3
+...
+```
+
+---
+
+### DataLoaderで解決する
+
+DataLoaderはリクエストをバッチ処理してくれるライブラリです。
+バックエンドAPIが複数IDをまとめて受け取れる設計になっていることが前提です。
+
+```ts
+// fetcher.ts
+import DataLoader from "dataloader";
+import * as React from "react";
+
+// React.cache()でリクエスト単位のインスタンスを生成
+const getUserLoader = React.cache(
+  () => new DataLoader((keys: readonly number[]) => batchGetUser(keys))
+);
+
+export async function getUser(id: number) {
+  return getUserLoader().load(id);
+}
+
+async function batchGetUser(keys: readonly number[]) {
+  // 複数IDをまとめて1回のリクエストで取得
+  const params = keys.map((id) => `id=${id}`).join("&");
+  const res = await fetch(`https://example.com/api/users?${params}`);
+  const { users } = await res.json();
+  return users;
+}
+```
+
+これで`getUser()`のインターフェースはそのままに、内部では1回のリクエストにまとめられます。
+
+```
+GET /api/articles
+GET /api/users?id=1&id=2&id=3...  // まとめて1回！
+```
+
+> ⚠️ `React.cache()`でインスタンスをリクエスト単位に生成するのがポイントです。インスタンスを共有するとユーザー間でデータが混ざる恐れがあります。
+
+---
+
+### DataLoaderが難しい場合はEager Loadingも検討
+
+バックエンドの制約などでDataLoaderが使えない場合は、最初の1回のリクエストで関連情報を全て取得する**Eager Loading**パターンも選択肢です。ただし詰め込みすぎるとGod APIになるので注意が必要です。
 
 
