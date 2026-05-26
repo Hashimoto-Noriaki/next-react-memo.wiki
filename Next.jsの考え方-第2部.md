@@ -373,3 +373,83 @@ export default async function Page(props: {
 
 - 最初のツリー構造に固執しなくていい。実装しながら見直すのも重要。
 - 末端でデータフェッチを行うほどN+1リスクが上がる。Request MemoizationやDataLoaderを活用する。
+
+<html><head></head><body><h2>Chapter 15. Container/Presentationalパターン</h2>
+<hr>
+<h3>要約</h3>
+<p>データ取得（Container）と表示（Presentational）を分離することで、テストしやすい設計にする。</p>
+<hr>
+<h3>なぜ分離するのか</h3>
+<p>現状、RTL（React Testing Library）はServer Componentsに未対応で、非同期コンポーネントを<code>render()</code>できません。StorybookもRSCに対応しているが大量のmockが必要で実用性に疑問があります。</p>
+<p>そこで「テストしにくいデータフェッチ部分」と「テストしやすい表示部分」を分離するのがContainer/Presentationalパターンです。</p>
+<hr>
+<h3>RSCにおける役割の整理</h3>
+
+コンポーネント | 役割 | テスト方法
+-- | -- | --
+Container | Server Componentsでのデータフェッチ | 関数として直接実行
+Presentational | データを受け取って表示するだけ | RTL / Storybook
+
+
+<hr>
+<h3>実装例</h3>
+<p><strong>Container（データ取得）</strong></p>
+<pre><code class="language-tsx">// _containers/post/container.tsx
+export async function PostContainer({
+  postId,
+  children,
+}: {
+  postId: string;
+  children: React.ReactNode;
+}) {
+  const post = await getPost(postId);
+  return &lt;PostPresentation post={post}&gt;{children}&lt;/PostPresentation&gt;;
+}
+</code></pre>
+<p><strong>Presentational（表示のみ）</strong></p>
+<pre><code class="language-tsx">// _containers/post/presentational.tsx
+export function PostPresentation({ post }: { post: Post }) {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;{post.title}&lt;/h1&gt;
+      &lt;p&gt;{post.body}&lt;/p&gt;
+    &lt;/&gt;
+  );
+}
+</code></pre>
+<hr>
+<h3>テスト方法</h3>
+<p><strong>Container：関数として実行してpropsを検証</strong></p>
+<pre><code class="language-tsx">test("PostPresentationに正しいデータが渡される", async () =&gt; {
+  const { type, props } = await PostContainer({ postId: "1" });
+  expect(type).toBe(PostPresentation);
+  expect(props.post).toEqual(post);
+});
+</code></pre>
+<p><strong>Presentational：RTLで通常通りテスト</strong></p>
+<pre><code class="language-tsx">test("タイトルが表示される", () =&gt; {
+  render(&lt;PostPresentation post={{ title: "テスト記事", body: "..." }} /&gt;);
+  expect(screen.getByRole("heading", { name: "テスト記事" })).toBeInTheDocument();
+});
+</code></pre>
+<hr>
+<h3>ディレクトリ構成</h3>
+<pre><code>/posts/[postId]/
+├── page.tsx
+├── layout.tsx
+└── _containers/
+    ├── post/
+    │   ├── index.tsx          # Container Componentsをre-export
+    │   ├── container.tsx
+    │   └── presentational.tsx
+    └── user-profile/
+        ├── index.tsx
+        ├── container.tsx
+        └── presentational.tsx
+</code></pre>
+<p>外部から参照するのは<code>index.tsx</code>のみを想定。<code>presentational.tsx</code>は実質プライベート扱い。<code>eslint-plugin-import-access</code>などで外部からのimportを制限するとより安全。</p>
+<hr>
+<h3>注意点</h3>
+<p>今後RTLやStorybookがRSCに本格対応すれば、このパターンが不要になる可能性もあります。エコシステムの動向を追いながら柔軟に対応しましょう。</p></body></html>
+
+
