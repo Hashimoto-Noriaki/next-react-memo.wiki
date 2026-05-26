@@ -1,0 +1,140 @@
+<html><head></head><body><h2>第2部 コンポーネント設計</h2>
+<h3>Chapter 11. クライアントとサーバーのバンドル境界</h3>
+<hr>
+<h3>要約</h3>
+<ul>
+<li><code>"use client"</code>や<code>"use server"</code>は<strong>実行環境を示すものではなく、バンドル境界を宣言するもの</strong></li>
+<li>Server Bundleでのみ使うモジュールは<code>server-only</code>で保護する</li>
+</ul>
+<hr>
+<h3>"use client" と "use server" の本当の役割</h3>
+<p>RSCではバンドルが2つに分かれています。</p>
+<ul>
+<li><strong>Server Bundle</strong>：Server Components、Server Functions</li>
+<li><strong>Client Bundle</strong>：Client Components</li>
+</ul>
+<p>これら2つの世界をつなぐ「ドア」が<code>"use client"</code>と<code>"use server"</code>です。</p>
+
+ディレクティブ | 役割 | 方向
+-- | -- | --
+"use client" | Client Boundary（サーバー→クライアント） | Server ComponentsからClient Componentsを公開
+"use server" | Server Boundary（クライアント→サーバー） | Client ComponentsからServer Functionsを公開
+
+
+<hr>
+<h3>よくある誤解</h3>
+<p><strong>Q. Server Componentsには<code>"use server"</code>を付ける？</strong>
+→ <strong>No</strong>。<code>"use server"</code>はServer Functionsのためのもの。Server Componentsはデフォルトなので何も書かなくていい。</p>
+<p><strong>Q. Client Componentsの中にServer Componentsを含めるには？</strong>
+→ <code>import</code>はできない。ただし<code>children</code>として渡すことは可能（Compositionパターン）。</p>
+<hr>
+<h3>モジュールの依存関係とバンドル境界</h3>
+<pre><code>page.tsx                          # Server Bundle
+├── user-fetcher.ts               # Server Bundle
+└── user-profile-form.tsx         # "use client" → Client Boundary
+    ├── submit-button.tsx         # "use client"なしでもClient Bundleに含まれる
+    └── update-profile-action.ts  # "use server" → Server Boundary
+</code></pre>
+<p><code>"use client"</code>を含むファイルからimportされたモジュールは、<code>"use client"</code>を持っていなくてもClient Bundleに含まれます。</p>
+<hr>
+<h3>注意点</h3>
+<p><strong><code>"use server"</code>のファイル単位宣言に注意</strong>
+ファイル先頭に<code>"use server"</code>を書くと、そのファイルの<code>export</code>された関数がすべてServer Functionsとして公開されます。意図せずエンドポイントが増えないよう注意しましょう。</p>
+<p><strong><code>server-only</code>で保護する</strong>
+Server Bundleでのみ使うモジュールには<code>server-only</code>を付けておくと、Client Bundle内でimportされた際にビルドエラーになります。</p>
+<pre><code class="language-ts">import "server-only";
+
+export async function fetchArticle(id: string) {
+  // ...
+}
+</code></pre>
+<p>逆にClient Bundleでのみ使うモジュールは<code>client-only</code>で保護できます。</p></body></html>
+
+## Chapter 12. Client Componentsのユースケース
+
+---
+
+### 要約
+
+Client Componentsを使うべき場面は主に3つです。
+
+1. クライアントサイド処理
+2. サードパーティコンポーネント
+3. RSC Payload転送量の削減
+
+---
+
+### 1. クライアントサイド処理
+
+イベントハンドラ・hooks・ブラウザAPIを使う場合は素直にClient Componentsにします。
+
+```tsx
+"use client";
+
+import { useState } from "react";
+
+export default function LikeButton() {
+  const [liked, setLiked] = useState(false);
+
+  return (
+    <button onClick={() => setLiked(!liked)}>
+      {liked ? "❤️ いいね済み" : "🤍 いいね"}
+    </button>
+  );
+}
+```
+
+---
+
+### 2. サードパーティコンポーネント
+
+RSC未対応のライブラリは、ラッパーを作って`"use client"`を明示します。
+
+```tsx
+// app/_components/accordion.tsx
+"use client";
+
+import { Accordion } from "third-party-library";
+
+export default Accordion;
+```
+
+---
+
+### 3. RSC Payload転送量の削減
+
+Server ComponentsはレンダリングのたびにRSC Payloadが転送されます。Tailwindクラスが大量についたコンポーネントなど、出力するReactElementが大きい場合は転送コストが高くなります。
+
+その場合、**データ取得はServer Components・表示はClient Components**に分離することで転送量を削減できます。
+
+```tsx
+// Server Component（データ取得のみ）
+export async function Article() {
+  const article = await fetchArticle();
+  return <ArticlePresentation article={article} />;
+}
+
+// Client Component（表示のみ）
+"use client";
+
+export function ArticlePresentation({ article }: { article: Article }) {
+  return (
+    <div className="... /* 大量のtailwindクラス */">
+      <h1>{article.title}</h1>
+      <p>{article.body}</p>
+    </div>
+  );
+}
+```
+
+Client ComponentsのJavaScriptは初回1回しかロードされませんが、Server Componentsはページ遷移のたびにRSC Payloadが転送されます。繰り返しレンダリングされるコンポーネントほど効果が大きいです。
+
+---
+
+### 注意点
+
+**Client Boundaryは必要最小限に**
+上位のコンポーネントに`"use client"`を書くと、その下のコンポーネントが全部Client Bundleに入ってしまいます。Server Componentsのメリットを活かすために、Client Boundaryはできるだけ末端に置きましょう。→ 次章のCompositionパターンで詳しく解説。
+
+**Server→ClientのPropsはserialize可能なものだけ**
+Server ComponentsからClient ComponentsへはReactがserialize可能な値しか渡せません。関数やクラスインスタンスなどは渡せないので注意。
