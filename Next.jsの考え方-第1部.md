@@ -244,4 +244,108 @@ GET /api/users?id=1&id=2&id=3...  // まとめて1回！
 
 バックエンドの制約などでDataLoaderが使えない場合は、最初の1回のリクエストで関連情報を全て取得する**Eager Loading**パターンも選択肢です。ただし詰め込みすぎるとGod APIになるので注意が必要です。
 
+<html><head></head><body><h2>6. 細粒度のREST API設計 ― App Routerと相性がいいAPIの形</h2>
+<p>App Routerでコロケーションを活かすには、バックエンドAPIの設計も重要です。</p>
+<hr>
+<h3>細粒度 vs 粗粒度</h3>
+<p>REST APIのリソース設計には大きく2つの方向性があります。</p>
+
+粒度 | 設計のしやすさ | 低速な通信（クライアント側） | 高速な通信（サーバー側）
+-- | -- | -- | --
+細粒度 | ✅ シンプル | ❌ 通信回数が増える | ✅ 問題になりにくい
+粗粒度 | ❌ 複雑になりがち | ✅ 通信回数が減る | ✅ 問題になりにくい
+
+
+<p>クライアントサイドでデータフェッチをしていた時代は、ブラウザ〜サーバー間の通信が遅いため「1ページ1リクエスト」を目指した粗粒度なAPIが好まれていました。結果としてAPIがページと密結合になり、保守性が下がるケースが多々ありました。</p>
+<hr>
+<h3>App Routerは細粒度APIと相性がいい</h3>
+<p>Server Componentsによるサーバー間通信は高速で安定しているため、通信回数が多くてもパフォーマンスへの影響は小さくなります。</p>
+<p>つまり<strong>細粒度なAPIを気兼ねなく使える</strong>ようになりました。</p>
+<ul>
+<li>バックエンド側：責務が小さくシンプルに実装できる</li>
+<li>フロントエンド側：コロケーションと組み合わせて柔軟に設計できる</li>
+</ul>
+<p>両者にとってメリットが大きい設計です。</p>
+<hr>
+<h3>通信回数が気になる場合は</h3>
+<p>並行データフェッチ・DataLoader・Data Cacheを組み合わせてパフォーマンスを最適化しましょう。</p>
+<hr>
+<h3>バックエンドチームへの伝え方</h3>
+<p>バックエンドAPIに複数の利用者がいる場合、フロント側だけの判断では決められないこともあります。その場合は細粒度APIのメリットとApp Router側の背景をしっかり説明して、理解を得るよう努めましょう。</p></body></html>
+
+## 7. ユーザー操作とデータフェッチ ― インタラクティブな検索・更新を実現する
+
+Server Componentsは初期表示のデータ取得には強いですが、ユーザー操作に応じて部分的に再レンダリングするのは苦手です。そこで使うのが**Server Functions + `useActionState()`**の組み合わせです。
+
+---
+
+### useActionState()とは
+
+Server Functionsを`useActionState()`に渡すことで、フォームのサブミットをトリガーにサーバー側でデータ取得→結果をStateとして反映、という流れを実現できます。
+
+---
+
+### 実装例：記事検索フォーム
+
+```ts
+// search-articles.ts
+"use server";
+
+export async function searchArticles(
+  _prevState: Article[],
+  formData: FormData,
+) {
+  const query = formData.get("query") as string;
+  const res = await fetch(`https://example.com/api/articles/search?q=${query}`);
+  const { articles } = await res.json();
+  return articles;
+}
+```
+
+```tsx
+// form.tsx
+"use client";
+
+import { useActionState } from "react-dom";
+import { searchArticles } from "./search-articles";
+
+export default function SearchForm() {
+  const [articles, action] = useActionState(searchArticles, []);
+
+  return (
+    <>
+      <form action={action}>
+        <input type="text" name="query" placeholder="記事を検索..." />
+        <button type="submit">検索</button>
+      </form>
+      <ul>
+        {articles.map((article) => (
+          <li key={article.id}>{article.title}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+```
+
+フォームをサブミットするたびに`searchArticles()`がサーバーで実行され、結果が`articles`に反映されます。
+
+---
+
+### URLに状態を保存したい場合
+
+検索ページのようにリロードしても検索状態を復元したい・URLをシェアしたい場合は、`router.replace()`でURLを更新してページ全体を再レンダリングする方法も有効です。`nuqs`などのライブラリを使うと実装が楽になります。
+
+一方、検索モーダルやサイドナビなど**リロード復元が不要なケース**では`useActionState()`がシンプルで便利です。
+
+---
+
+### データの更新を伴う場合
+
+ここで紹介したのはデータを「取得するだけ」のパターンです。フォーム送信でデータを書き込み、その後に最新データを再取得したい場合は**Server Actions + `revalidatePath()`/`revalidateTag()`**を組み合わせます。これは第2部以降で扱います。
+
+
+
+
+
 
