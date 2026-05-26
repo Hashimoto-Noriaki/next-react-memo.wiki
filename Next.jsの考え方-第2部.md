@@ -300,3 +300,76 @@ export default async function Page(props: {
 
 - 最初のツリー構造に固執しなくていい。実装しながら見直すのも重要。
 - 末端でデータフェッチを行うほどN+1リスクが上がる。Request MemoizationやDataLoaderを活用する。
+
+## Chapter 14. UIをツリーに分解する
+
+---
+
+### 要約
+
+ページの実装はトップダウンで。UIをツリーに分解してからコンポーネントを実装することで、コロケーションとCompositionパターンを最初から適用できる。
+
+---
+
+### 実装の流れ
+
+1. **設計**: UIをツリーに分解する
+2. **仮実装**: コンポーネントのツリーを仮実装
+3. **実装**: 各コンポーネントの詳細実装
+   - a. Server Componentsを実装
+   - b. Client Componentsを実装
+
+ボトムアップ（細かいコンポーネントから積み上げる）だと手戻りが多くなりやすいので、トップダウンで進めるのがポイントです。
+
+---
+
+### 実装例：ブログ記事ページ
+
+**画面の構成要素**
+- ブログ記事情報（PostAPI）
+- 著者情報（UserAPI）
+- コメント一覧（CommentsAPI）
+
+**Step 1: UIをツリーに分解する**
+
+どのコンポーネントがどのAPIに依存するかを整理する。
+
+```
+Page
+├── PostContainer（PostAPI）
+│   └── UserProfileContainer（UserAPI）
+└── CommentsContainer（CommentsAPI）
+```
+
+**Step 2: コンポーネントのツリーを仮実装**
+
+データフェッチするコンポーネントは`{Name}Container`という命名で仮実装する。
+
+```tsx
+// /posts/[postId]/page.tsx
+export default async function Page(props: {
+  params: Promise<{ postId: string }>;
+}) {
+  const { postId } = await props.params;
+
+  return (
+    <div>
+      <PostContainer postId={postId}>
+        <UserProfileContainer postId={postId} />
+      </PostContainer>
+      <CommentsContainer postId={postId} />
+    </div>
+  );
+}
+```
+
+**Step 3: 各コンポーネントの詳細実装**
+
+仮実装したContainerを順番に実装していく。
+
+---
+
+### 注意点
+
+- 最初のツリー構造に固執しなくていい。実装しながら見直すのも重要。
+- 末端でデータフェッチを行うほどN+1リスクが上がる。Request MemoizationやDataLoaderを活用する。
