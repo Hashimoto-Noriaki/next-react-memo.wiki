@@ -138,3 +138,92 @@ Client ComponentsのJavaScriptは初回1回しかロードされませんが、S
 
 **Server→ClientのPropsはserialize可能なものだけ**
 Server ComponentsからClient ComponentsへはReactがserialize可能な値しか渡せません。関数やクラスインスタンスなどは渡せないので注意。
+
+
+## Chapter 13. Compositionパターン
+
+---
+
+### 要約
+
+Client Componentsは末端に置くか、Compositionパターンで分離する。
+Server Components中心の設計を崩さないようにする。
+
+---
+
+### 2つの制約を押さえる
+
+**① Client BundleはServer Componentsをimportできない**
+
+```tsx
+"use client";
+import { UserInfo } from "./user-info"; // ❌ Server ComponentsをimportできないServer Components
+```
+
+**② "use client"より下は全部Client Bundle**
+
+`"use client"`を書いたファイルからimportされるモジュールは、すべて暗黙的にClient Bundleに入ります。
+
+---
+
+### 解決策1: Client Componentsをツリーの末端に置く
+
+一番シンプルな方法。`"use client"`をできるだけ下層に限定する。
+
+```tsx
+// header.tsx（Server Components）
+import { SearchBar } from "./search-bar"; // SearchBarだけClient Components
+
+export function Header() {
+  return (
+    <header>
+      <h1>My Blog</h1>
+      <SearchBar /> {/* ここだけClient */}
+    </header>
+  );
+}
+```
+
+---
+
+### 解決策2: Compositionパターン
+
+どうしても上位をClient Componentsにしたい場合は、`children`としてServer Componentsを渡す。
+
+```tsx
+// side-menu.tsx（Client Components）
+"use client";
+
+export function SideMenu({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      {children} {/* ここにServer Componentsを渡せる */}
+      <button onClick={() => setOpen(!open)}>メニュー</button>
+    </>
+  );
+}
+```
+
+```tsx
+// page.tsx（Server Components）
+import { UserInfo } from "./user-info";   // Server Components
+import { SideMenu } from "./side-menu";   // Client Components
+
+export function Page() {
+  return (
+    <SideMenu>
+      <UserInfo /> {/* Server ComponentsをClient Componentsのchildrenに渡す */}
+    </SideMenu>
+  );
+}
+```
+
+モジュールツリーではimportできないが、コンポーネントツリーとしては`children`経由で渡せる。これがCompositionパターンの核心です。
+
+---
+
+### 注意点
+
+後から「やっぱりCompositionパターンにしよう」とすると、設計の大幅な変更が必要になります。最初からServer Components中心で設計しておくことが重要です。→ 次章でUIをツリーに分解する設計手順を解説。
